@@ -3,6 +3,7 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { randomBytes, timingSafeEqual } from 'crypto';
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_ORIGIN?.split(',') || true }));
@@ -36,31 +37,87 @@ const asyncRoute = fn => (req,res,next) => Promise.resolve(fn(req,res,next)).cat
 const tokenFor = user => jwt.sign({ id: user._id, name: user.name }, process.env.JWT_SECRET, { expiresIn: '30d' });
 const auth = asyncRoute(async (req,res,next) => {
   const token = (req.headers.authorization || '').replace(/^Bearer /i, '');
-  if (!token) return res.status(401).json({ message: 'Sign in to continue.' });
+
+  if (!token) {
+    return res.status(401).json({ message: 'Enter your secret code.' });
+  }
+
+  await connectDB();
+
+  let payload;
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = await User.findById(payload.id).select('_id name email');
-    if (!req.user) return res.status(401).json({ message: 'Account not found.' });
-    next();
-  } catch { return res.status(401).json({ message: 'Session expired. Please sign in again.' }); }
+    payload = jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    return res.status(401).json({
+      message: 'Session expired. Please enter your secret code again.'
+    });
+  }
+
+  req.user = await User.findById(payload.id).select('_id name email');
+
+  if (!req.user) {
+    return res.status(401).json({ message: 'Account not found.' });
+  }
+
+  next();
 });
 
-app.get('/api/health', (_req,res) => res.json({ ok: true, service: 'Gutcheck API' }));
-app.post('/api/auth/register', asyncRoute(async (req,res) => {
+app.get('/api/health', (_req,res) =>
+  res.json({ ok: true, service: 'Gutcheck API' })
+);
+
+// Login using the shared secret code
+app.post('/api/auth/code', asyncRoute(async (req,res) => {
   await connectDB();
-  const { name, email, password } = req.body;
-  if (!name?.trim() || !email?.trim() || !password || password.length < 8) return res.status(400).json({ message: 'Enter a name, valid email and password of at least 8 characters.' });
-  if (await User.findOne({ email: email.toLowerCase() })) return res.status(409).json({ message: 'An account with this email already exists.' });
-  const user = await User.create({ name: name.trim(), email: email.toLowerCase(), password: await bcrypt.hash(password, 12) });
-  res.status(201).json({ token: tokenFor(user), user: { id: user._id, name: user.name, email: user.email } });
+
+  const savedCode = process.env.GUTCHECK_ACCESS_CODE;
+  const enteredCode = String(req.body.code || '');
+
+  if (!savedCode) {
+    return res.status(500).json({
+      message: 'Secret code is not configured on the server.'
+    });
+  }
+
+  const savedBuffer = Buffer.from(savedCode);
+  const enteredBuffer = Buffer.from(enteredCode);
+
+  if (
+    savedBuffer.length !== enteredBuffer.length ||
+    !timingSafeEqual(savedBuffer, enteredBuffer)
+  ) {
+    return res.status(401).json({
+      message: 'Incorrect secret code. Please try again.'
+    });
+  }
+
+  // Create the shared Gutcheck account if it does not exist
+  let user = await User.findOne({
+    email: 'shared@gutcheck.local'
+  });
+
+  if (!user) {
+    user = await User.create({
+      name: 'Gutcheck',
+      email: 'shared@gutcheck.local',
+      password: await bcrypt.hash(randomBytes(32).toString('hex'), 12)
+    });
+  }
+
+  res.json({
+    token: tokenFor(user),
+    user: {
+      id: user._id,
+      name: user.name,
+      email: user.email
+    }
+  });
 }));
-app.post('/api/auth/login', asyncRoute(async (req,res) => {
-  await connectDB();
-  const user = await User.findOne({ email: (req.body.email || '').toLowerCase() });
-  if (!user || !await bcrypt.compare(req.body.password || '', user.password)) return res.status(401).json({ message: 'Email or password is incorrect.' });
-  res.json({ token: tokenFor(user), user: { id: user._id, name: user.name, email: user.email } });
-}));
-app.get('/api/auth/me', auth, asyncRoute(async (req,res) => res.json({ user: req.user })));
+
+// Check the logged-in user
+app.get('/api/auth/me', auth, asyncRoute(async (req,res) =>
+  res.json({ user: req.user })
+));
 
 app.get('/api/entries', auth, asyncRoute(async (req,res) => {
   await connectDB();

@@ -11,6 +11,7 @@ const fmt=d=>new Date(d).toLocaleString([], {month:'short',day:'numeric',hour:'n
 const initial={kind:'bathroom',type:4,pain:0,urgent:false,blood:false,night:false};
 export default function App(){
   const [token,setToken]=useState(localStorage.getItem('gutcheck-token')||'');
+  const [accessCode,setAccessCode]=useState('');
   const [user,setUser]=useState(null),[authMode,setAuthMode]=useState('login'),[authForm,setAuthForm]=useState({name:'',email:'',password:''});
   const [entries,setEntries]=useState([]),[tab,setTab]=useState('checkin'),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const [mood,setMood]=useState(''),[moodName,setMoodName]=useState(''),[energy,setEnergy]=useState(3),[pain,setPain]=useState(0),[note,setNote]=useState('');
@@ -40,7 +41,46 @@ export default function App(){
   const summary=()=>{const last=entries.filter(e=>new Date(e.occurredAt)>Date.now()-30*864e5);const b=last.filter(e=>e.kind==='bathroom');return `Gut symptom summary – last 30 days\nBathroom visits: ${b.length}\nLoose stools (6–7): ${b.filter(e=>e.data.type>=6).length}\nUrgent: ${b.filter(e=>e.data.urgent).length}\nBlood noted: ${b.filter(e=>e.data.blood).length}\nNight wake-ups: ${b.filter(e=>e.data.night).length}\nMedication list: ${meds.map(m=>m.data.name).join(', ')||'none listed'}\n\nEntries:\n${last.map(e=>`${fmt(e.occurredAt)} – ${e.kind}: ${JSON.stringify(e.data)}`).join('\n')}`};
   const copySummary=async()=>{await navigator.clipboard.writeText(summary());setError('Doctor summary copied to clipboard.')};
   const chip=(label,active,onClick)=><button key={label} className={`chip ${active?'selected':''}`} onClick={onClick}>{label}</button>;
-  if(!token)return <main className="auth"><div className="brand">🌿 Gutcheck</div><p className="subtitle">A little space to check in, notice patterns and feel supported.</p><section className="card"><h2>{authMode==='login'?'Welcome back':'Create your account'}</h2>{authMode==='register'&&<label>Your name<input value={authForm.name} onChange={e=>setAuthForm({...authForm,name:e.target.value})} placeholder="Name"/></label>}<label>Email<input type="email" value={authForm.email} onChange={e=>setAuthForm({...authForm,email:e.target.value})} placeholder="you@example.com"/></label><label>Password<input type="password" value={authForm.password} onChange={e=>setAuthForm({...authForm,password:e.target.value})} placeholder="At least 8 characters"/></label>{error&&<p className="error">{error}</p>}<button className="primary full" disabled={busy} onClick={()=>act(async()=>{const data=await request(`/auth/${authMode}`,{method:'POST',body:JSON.stringify(authForm)});localStorage.setItem('gutcheck-token',data.token);setToken(data.token)})}>{busy?'Please wait…':authMode==='login'?'Sign in':'Create account'}</button><p className="switch">{authMode==='login'?'New here?':'Already have an account?'} <button onClick={()=>{setAuthMode(authMode==='login'?'register':'login');setError('')}}>{authMode==='login'?'Create an account':'Sign in'}</button></p></section><p className="tiny">Your health entries are private to your account. Use a separate account for each person.</p></main>;
+  if(!token)return (
+  <main className="auth">
+    <div className="brand">🌿 Gutcheck</div>
+    <p className="subtitle">
+      Your private space to check in and feel supported.
+    </p>
+
+    <section className="card">
+      <h2>Welcome to Gutcheck 💛</h2>
+      <label>Enter your secret code</label>
+      <input
+        type="password"
+        value={accessCode}
+        onChange={e=>setAccessCode(e.target.value)}
+        placeholder="Enter secret code"
+        autoComplete="current-password"
+      />
+
+      {error&&<p className="error">{error}</p>}
+
+      <button
+        className="primary full"
+        disabled={busy || !accessCode.trim()}
+        onClick={()=>act(async()=>{
+          const data=await request('/auth/code',{
+            method:'POST',
+            body:JSON.stringify({code:accessCode})
+          });
+          localStorage.setItem('gutcheck-token',data.token);
+          setToken(data.token);
+          setAccessCode('');
+        })}
+      >
+        {busy?'Please wait…':'Unlock Gutcheck'}
+      </button>
+    </section>
+
+    <p className="tiny">Your health journal is protected by a secret code.</p>
+  </main>
+);
   if(!user)return <main className="loading">Loading your private space…</main>;
   const nav=[['checkin','💌','Check-in'],['log','🚽','Log'],['food','🍽️','Food'],['meds','💊','Meds'],['insights','📈','Insights'],['quiz','🎯','Quiz'],['history','📋','History']];
   return <><header><div><div className="brand">Gutcheck <span>💛</span></div><p className="subtitle">A little check-in goes a long way.</p></div><button className="quiet" onClick={logout}>Sign out</button></header><main className="app">
