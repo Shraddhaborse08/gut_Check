@@ -39,3 +39,4 @@ server: { proxy: { '/api': 'http://localhost:5000' } }
 - Create separate accounts for Karu and Shara. WhatsApp sharing is an explicit user-initiated message; this MVP does not provide automatic live sync between accounts.
 - The original prototype's live database feed depended on a proprietary runtime and was not portable. Cross-account live sharing, push notifications, and verified trigger-food analysis are not included in this MVP.
 - Health data is sensitive. Use a strong unique password, secure your email account, and only share your doctor summary intentionally. This is a personal journal, not a diagnostic or emergency service.
+"# gut_Check" 
